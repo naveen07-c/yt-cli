@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61,<70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ytplay-cli"
+version = "0.4.0"
+description = "Search and play YouTube videos from the terminal using mpv and fzf"
+readme = "README.md"
+requires-python = ">=3.8"
+
+authors = [
+  { name = "Naveen" }
+]
+
+dependencies = [
+  "yt-dlp"
+]
+
+keywords = ["youtube", "cli", "terminal", "mpv", "fzf"]
+
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Environment :: Console",
+  "Operating System :: POSIX :: Linux"
+]
+
+[project.urls]
+Homepage = "https://github.com/naveen07-c/yt-cli"
+Repository = "https://github.com/naveen07-c/yt-cli"
+Issues = "https://github.com/naveen07-c/yt-cli/issues"
+
+[project.scripts]
+yt = "ytcli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ytcli*"]
