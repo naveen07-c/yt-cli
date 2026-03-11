@@ -1,39 +1,24 @@
 import subprocess
 
-
 def select_video(lines):
-
+    # This script runs instantly on the local string fzf is highlighting
     preview_script = r'''
-id=$(echo {} | awk -F'|' '{print $NF}')
+line={}
+title=$(echo "$line" | awk -F' \\| ' '{print $1}')
+channel=$(echo "$line" | awk -F' \\| ' '{print $2}')
+duration=$(echo "$line" | awk -F' \\| ' '{print $3}')
+views=$(echo "$line" | awk -F' \\| ' '{print $4}')
+date=$(echo "$line" | awk -F' \\| ' '{print $5}')
+vid=$(echo "$line" | awk -F' \\| ' '{print $6}')
 
-json=$(yt-dlp --skip-download --dump-json https://youtube.com/watch?v=$id 2>/dev/null)
-
-title=$(echo "$json" | jq -r ".title")
-channel=$(echo "$json" | jq -r ".channel")
-views=$(echo "$json" | jq -r ".view_count")
-duration=$(echo "$json" | jq -r ".duration")
-date=$(echo "$json" | jq -r ".upload_date")
-
-# format duration
-h=$((duration / 3600))
-m=$(((duration % 3600) / 60))
-s=$((duration % 60))
-
-if [ "$h" -gt 0 ]; then
-    duration_fmt=$(printf "%d:%02d:%02d" "$h" "$m" "$s")
-else
-    duration_fmt=$(printf "%d:%02d" "$m" "$s")
-fi
-
-# format date YYYYMMDD -> YYYY-MM-DD
-date_fmt=$(echo "$date" | sed 's/\(....\)\(..\)\(..\)/\1-\2-\3/')
-
-echo "Title: $title"
-echo
-echo "Channel: $channel"
-echo "Views: $views"
-echo "Duration: $duration_fmt"
-echo "Upload Date: $date_fmt"
+# Use ANSI escape codes for beautiful coloring
+echo -e "\033[1;34mTitle:\033[0m $title"
+echo ""
+echo -e "\033[1;32mChannel:\033[0m $channel"
+echo -e "\033[1;36mViews:\033[0m $views"
+echo -e "\033[1;33mDuration:\033[0m $duration"
+echo -e "\033[1;35mUpload Date:\033[0m $date"
+echo -e "\033[1;30mVideo ID:\033[0m $vid"
 '''
 
     fzf = subprocess.Popen(
@@ -45,7 +30,7 @@ echo "Upload Date: $date_fmt"
             "--prompt=YouTube > ",
             "--preview",
             preview_script,
-            "--preview-window=right:60%"
+            "--preview-window=right:50%:wrap" # wrap ensures long titles don't get cut off
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
