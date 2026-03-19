@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61,<70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ytplay-cli"
+version = "0.5.0"
+description = "Stream, browse, and play YouTube videos from any terminal — Linux, macOS, Windows, and Termux"
+readme = "README.md"
+requires-python = ">=3.8"
+
+authors = [
+  { name = "Naveen" }
+]
+
+dependencies = [
+  "yt-dlp",
+  "emoji"
+]
+
+keywords = ["youtube", "cli", "terminal", "mpv", "fzf", "termux", "streaming", "playlist"]
+
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.8",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Environment :: Console",
+  "Operating System :: OS Independent",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage   = "https://github.com/naveen07-c/yt-cli"
+Repository = "https://github.com/naveen07-c/yt-cli"
+Issues     = "https://github.com/naveen07-c/yt-cli/issues"
+
+[project.scripts]
+yt = "ytcli.cli:main"
+
+[tool.setuptools.packages.find]
+where   = ["."]
+include = ["ytcli*"]
