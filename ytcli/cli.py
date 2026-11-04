@@ -33,7 +33,7 @@ from ytcli.deps import check_dependencies
 from ytcli.player import download_video, open_in_browser, play_audio, play_playlist, play_queue, play_video
 from ytcli.search import search_youtube
 from ytcli.ui import select_video
-from ytcli.utils import format_duration, format_views
+from ytcli.utils import format_duration, format_views, safe_display_text
 
 
 HISTORY_FILE = os.path.join(
@@ -109,14 +109,14 @@ def choose_action() -> str:
     )
 
 
-def choose_quality() -> str:
+def choose_quality(default: str = "720") -> str:
     q = fzf_menu(["1080", "720", "480", "360", "best"], "Quality ❯ ")
-    return q if q else "720"   # BUG-08: default if user presses Esc
+    return q if q else default
 
 
-def choose_speed() -> str:
+def choose_speed(default: str = "1") -> str:
     s = fzf_menu(["0.5", "0.75", "1", "1.25", "1.5", "2"], "Speed ❯ ")
-    return s if s else "1"     # BUG-08: default if user presses Esc
+    return s if s else default
 
 
 # ──────────────────────────────────────────────
@@ -153,7 +153,7 @@ def _parse_flags(argv: list) -> tuple:
         elif tok in ("--no-cache", "--no_cache"):
             flags["no_cache"] = True
         elif tok.startswith("--"):
-            pass  # ignore unknown flags gracefully
+            query_words.append(tok)
         else:
             query_words.append(tok)
         i += 1
@@ -190,8 +190,8 @@ def run_search(
 
     lines = []
     for idx, v in enumerate(videos):
-        title    = v.get("title", "Unknown")
-        channel  = v.get("channel", "Unknown")
+        title    = safe_display_text(v.get("title", "Unknown"))
+        channel  = safe_display_text(v.get("channel", "Unknown"))
         duration = format_duration(v.get("duration"))
         views    = format_views(v.get("view_count"))
         lines.append(f"{title} | {channel} | {duration} | {views} | {idx}")
@@ -237,8 +237,8 @@ def run_search(
         return
 
     # Default: Play Video
-    quality = choose_quality()
-    speed   = choose_speed()
+    quality = choose_quality(str(config.get("default_quality", "720")))
+    speed   = choose_speed(str(config.get("default_speed", "1")))
     play_video(
         video_id,
         quality=quality,
@@ -253,37 +253,36 @@ def run_search(
 # ──────────────────────────────────────────────
 
 def main() -> None:
-    check_dependencies()
-    config = load_config()
-
     argv = sys.argv[1:]  # drop program name
 
     # ── No arguments ───────────────────────────
-    if not argv:
+    if not argv or argv in (["--help"], ["-h"]):
         print(HELP_TEXT)
         return
 
     # ── --version ──────────────────────────────
-    if "--version" in argv:
+    if argv == ["--version"]:
         print(f"yt-cli version {__version__}")
         return
 
     # ── yt history ─────────────────────────────
-    if argv[0] == "history":
+    if argv == ["history"]:
         show_history()
         return
 
     # ── yt cache clear ─────────────────────────
-    if argv[0] == "cache":
-        if len(argv) >= 2 and argv[1] == "clear":
-            n = _cache.clear_all()
-            print(f"  ✓ Removed {n} cached result(s).")
-        else:
-            print("  Usage: yt cache clear")
+    if argv == ["cache", "clear"]:
+        n = _cache.clear_all()
+        print(f"  ✓ Removed {n} cached result(s).")
         return
 
+    if not check_dependencies():
+        return
+
+    config = load_config()
+
     # ── yt playlist <url> [options] ────────────
-    if argv[0] == "playlist":
+    if argv[0] == "playlist" and len(argv) > 1 and argv[1].startswith(("https://youtube.com/", "https://www.youtube.com/", "https://youtu.be/")):
         rest = argv[1:]
         if not rest:
             print("  Usage: yt playlist <youtube-playlist-url>")
@@ -316,7 +315,7 @@ def main() -> None:
         return
 
     # ── yt queue <sub> ─────────────────────────
-    if argv[0] == "queue":
+    if argv[0] == "queue" and len(argv) > 1 and argv[1] in {"add", "list", "play", "clear"}:
         sub = argv[1] if len(argv) > 1 else ""
 
         if sub == "list":
@@ -326,7 +325,7 @@ def main() -> None:
             else:
                 print(f"\n  📋 Queue ({len(entries)} item(s)):\n")
                 for i, e in enumerate(entries, 1):
-                    print(f"    {i}. {e.get('title', e['id'])}")
+                    print(f"    {i}. {safe_display_text(e.get('title', e.get('id', 'Unknown')))}")
                 print()
             return
 
@@ -358,8 +357,11 @@ def main() -> None:
                     termux_flag = True
                 i += 1
             termux_mode = "tct" if termux_flag else config.get("termux_mode", "auto")
-            play_queue(ids, quality=quality, speed=speed,
-                       new_window=new_window, termux_mode=termux_mode)
+            completed = play_queue(ids, quality=quality, speed=speed,
+                                   new_window=new_window, termux_mode=termux_mode)
+            if completed:
+                _queue.clear()
+                print("  ✓ Queue completed and cleared.")
             return
 
         if sub == "add":

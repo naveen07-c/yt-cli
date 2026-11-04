@@ -5,7 +5,7 @@ fzf-based video selector.
 Preview strategy (cross-platform, no jq required):
   - All metadata is dumped to a temp JSON file at launch.
   - A tiny Python script reads that file and prints the preview.
-  - fzf calls: python <preview_script.py> {} (where {} is the selected line)
+  - fzf calls: python <preview_script.py> {-1} (where {-1} is the safe index field)
   - Zero network calls, full Unicode support, works on Windows/macOS/Linux/Termux.
 
 Thumbnail rendering (optional):
@@ -57,14 +57,11 @@ def _build_python_preview(meta_file: str, renderer) -> str:
     if renderer == "chafa":
         thumb_code = r"""
 try:
-    import urllib.request, tempfile as tf_mod
-    td = tf_mod.gettempdir()
-    thumb_path = os.path.join(td, f"yt-thumb-{vid}.jpg")
-    if not os.path.exists(thumb_path) and thumb:
-        urllib.request.urlretrieve(thumb, thumb_path)
-    if os.path.exists(thumb_path):
+    thumb_path = _download_thumbnail(thumb)
+    if thumb_path:
         subprocess.run(["chafa", "--size=40x12", thumb_path],
                        stderr=subprocess.DEVNULL)
+        os.remove(thumb_path)
 except Exception:
     pass
 """
@@ -80,16 +77,13 @@ except Exception:
     elif renderer == "kitty":
         thumb_code = r"""
 try:
-    import urllib.request, tempfile as tf_mod
-    td = tf_mod.gettempdir()
-    thumb_path = os.path.join(td, f"yt-thumb-{vid}.jpg")
-    if not os.path.exists(thumb_path) and thumb:
-        urllib.request.urlretrieve(thumb, thumb_path)
-    if os.path.exists(thumb_path):
+    thumb_path = _download_thumbnail(thumb)
+    if thumb_path:
         subprocess.run(
             ["kitty", "+kitten", "icat", "--align", "left",
              "--scale-up", "--place", "40x12@0x0", thumb_path],
             stderr=subprocess.DEVNULL)
+        os.remove(thumb_path)
 except Exception:
     pass
 """
@@ -102,10 +96,16 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+import urllib.parse
+import urllib.request
 
 # Force UTF-8 output to prevent cp1252 crash on Windows when printing emojis/unicode
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+
+def _display_text(value):
+    return "".join(ch for ch in str(value or "") if ch >= " " and ch not in "\x7f\x1b")
 
 # ── Read the selected line (fzf passes it as first argument) ──────────────────
 line = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else ""
@@ -127,13 +127,43 @@ except Exception as exc:
     print(f"Preview error: {{exc}}")
     sys.exit(0)
 
-title   = v.get("title",      "Unknown")
-channel = v.get("channel",    "Unknown")
+title   = _display_text(v.get("title", "Unknown"))
+channel = _display_text(v.get("channel", "Unknown"))
 
 views   = v.get("view_count", 0) or 0
 dur     = v.get("duration",   0) or 0
-thumb   = v.get("thumbnail",  "")
+def _safe_thumbnail_url(url):
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "https" and parsed.hostname == "i.ytimg.com":
+        return url
+    return ""
+
+thumb   = _safe_thumbnail_url(v.get("thumbnail", ""))
 vid     = v.get("id",         "")
+
+def _download_thumbnail(url):
+    """Download a small, trusted thumbnail to an exclusive temporary file."""
+    if not _safe_thumbnail_url(url):
+        return None
+    fd, path = tempfile.mkstemp(prefix="yt-cli-thumb-", suffix=".jpg")
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            data = response.read(5 * 1024 * 1024 + 1)
+        if len(data) > 5 * 1024 * 1024:
+            raise ValueError("thumbnail exceeds size limit")
+        with os.fdopen(fd, "wb") as image:
+            image.write(data)
+        return path
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return None
 
 # ── Format date (try timestamp first, then upload_date) ───────────────────────
 ts = v.get("timestamp") or v.get("release_timestamp")
@@ -221,9 +251,9 @@ def select_video(lines: list, videos: list) -> str:
     python_exe = sys.executable
     if platform.system() == "Windows":
         # On Windows paths can have spaces — double-quote everything
-        preview_cmd = f'"{python_exe}" "{script_file}" {{}}'
+        preview_cmd = f'"{python_exe}" "{script_file}" {{-1}}'
     else:
-        preview_cmd = f'"{python_exe}" "{script_file}" {{}}'
+        preview_cmd = f'"{python_exe}" "{script_file}" {{-1}}'
 
     try:
         fzf_proc = subprocess.Popen(
@@ -234,6 +264,7 @@ def select_video(lines: list, videos: list) -> str:
                 "--border",
                 "--prompt=\U0001f3ac YouTube \u276f ",
                 "--preview", preview_cmd,
+                "--delimiter=|",
                 "--preview-window=right:55%:wrap",
                 "--bind=scroll-up:up,scroll-down:down,shift-up:preview-page-up,shift-down:preview-page-down,ctrl-up:preview-up,ctrl-down:preview-down,alt-up:preview-up,alt-down:preview-down",
                 "--ansi",

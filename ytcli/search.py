@@ -50,7 +50,8 @@ def search_youtube(query: str, limit: int = RESULT_LIMIT, ttl_minutes: int = 30,
             # YouTube always serves this URL for any video
             entry["thumbnail"] = f"https://i.ytimg.com/vi/{entry['id']}/mqdefault.jpg"
 
-    if not no_cache:
-        _cache.set(cache_key, entries)
+    # A no-cache search bypasses stale data but refreshes the cache with its
+    # fresh result for the next invocation.
+    _cache.set(cache_key, entries)
 
     return entries

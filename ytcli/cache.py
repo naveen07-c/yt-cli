@@ -6,12 +6,14 @@ Disk-based JSON cache with TTL for search results and metadata.
 import hashlib
 import json
 import os
+import tempfile
 import time
 
 CACHE_DIR = os.path.join(
     os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
     "yt-cli",
 )
+MAX_CACHE_FILES = 100
 
 
 def _cache_path(key: str) -> str:
@@ -36,7 +38,11 @@ def get(key: str, ttl_minutes: int = 30):
     except (OSError, json.JSONDecodeError):
         return None
 
+    if not isinstance(envelope, dict):
+        return None
     stored_at = envelope.get("stored_at", 0)
+    if not isinstance(stored_at, (int, float)) or not isinstance(ttl_minutes, (int, float)):
+        return None
     ttl_seconds = ttl_minutes * 60
 
     if time.time() - stored_at > ttl_seconds:
@@ -60,10 +66,25 @@ def set(key: str, data) -> None:
         "data": data,
     }
     try:
-        with open(path, "w", encoding="utf-8") as f:
+        fd, tmp = tempfile.mkstemp(dir=CACHE_DIR, prefix=".cache-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(envelope, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        _prune()
     except OSError:
         pass  # Cache write failure is non-fatal
+
+
+def _prune() -> None:
+    """Keep the newest cache entries and bound on-disk growth."""
+    try:
+        paths = [os.path.join(CACHE_DIR, name) for name in os.listdir(CACHE_DIR)
+                 if name.endswith(".json")]
+        paths.sort(key=os.path.getmtime, reverse=True)
+        for path in paths[MAX_CACHE_FILES:]:
+            os.remove(path)
+    except OSError:
+        pass
 
 
 def invalidate(key: str) -> None:

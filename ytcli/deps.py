@@ -12,8 +12,8 @@ Supported environments:
 import os
 import platform
 import shutil
+import importlib.util
 import subprocess
-import sys
 
 
 # ──────────────────────────────────────────────
@@ -33,7 +33,7 @@ def _system() -> str:
 
 
 # ──────────────────────────────────────────────
-# Per-platform install helpers
+# Dependency guidance
 # ──────────────────────────────────────────────
 
 def _linux_package_manager():
@@ -43,65 +43,14 @@ def _linux_package_manager():
     return None
 
 
-def _install_linux(pkg: str) -> None:
-    mgr = _linux_package_manager()
-    if mgr == "apt":
-        subprocess.run(["sudo", "apt", "install", "-y", pkg])
-    elif mgr == "dnf":
-        subprocess.run(["sudo", "dnf", "install", "-y", pkg])
-    elif mgr == "pacman":
-        subprocess.run(["sudo", "pacman", "-S", "--noconfirm", pkg])
-    elif mgr == "zypper":
-        subprocess.run(["sudo", "zypper", "install", "-y", pkg])
-    elif mgr == "apk":
-        subprocess.run(["sudo", "apk", "add", pkg])
-    else:
-        print(f"  ✗ No supported package manager found. Install '{pkg}' manually.")
-        sys.exit(1)
-
-
-def _install_macos(pkg: str) -> None:
-    if shutil.which("brew"):
-        subprocess.run(["brew", "install", pkg])
-    else:
-        print(
-            f"\n  ✗ Homebrew not found. Install it from https://brew.sh then run:\n"
-            f"       brew install {pkg}\n"
-        )
-        sys.exit(1)
-
-
-def _install_windows(pkg: str) -> None:
-    if shutil.which("scoop"):
-        subprocess.run(["scoop", "install", pkg])
-    elif shutil.which("winget"):
-        subprocess.run(["winget", "install", "--id", pkg, "-e"])
-    else:
-        print(
-            f"\n  ✗ Neither scoop nor winget found.\n"
-            f"  Install '{pkg}' manually:\n"
-            f"    • scoop  → https://scoop.sh  then: scoop install {pkg}\n"
-            f"    • winget → Windows App Installer from the Microsoft Store\n"
-        )
-        sys.exit(1)
-
-
-def _install_termux(pkg: str) -> None:
-    subprocess.run(["pkg", "install", "-y", pkg])
-
-
-# ──────────────────────────────────────────────
-# Generic ensure_tool
-# ──────────────────────────────────────────────
-
 def ensure_tool(tool: str, packages: dict, optional: bool = False) -> bool:
     """
-    Check that *tool* is in PATH. If not, install using the package name
-    appropriate for the current OS.
+    Check that *tool* is in PATH and print a manual install hint if needed.
 
     *packages* is a dict:  { 'Linux': 'pkg', 'Darwin': 'pkg', 'Windows': 'pkg', 'Termux': 'pkg' }
 
-    Returns True if the tool is available (or was installed), False if optional and unavailable.
+    Returns True if the tool is available, otherwise False. This command never
+    installs software or invokes a package manager.
     """
     if shutil.which(tool):
         return True
@@ -116,53 +65,44 @@ def ensure_tool(tool: str, packages: dict, optional: bool = False) -> bool:
         print(f"  ℹ  '{tool}' is not available on {sys_name}. Skipping.")
         return False
 
-    print(f"  → '{tool}' not found. Installing '{pkg}' …")
     if sys_name == "Termux":
-        _install_termux(pkg)
-    elif sys_name == "Linux":
-        _install_linux(pkg)
+        hint = f"pkg install {pkg}"
     elif sys_name == "Darwin":
-        _install_macos(pkg)
+        hint = f"brew install {pkg}"
     elif sys_name == "Windows":
-        _install_windows(pkg)
-
-    return shutil.which(tool) is not None
+        hint = f"Install '{pkg}' with your preferred package manager."
+    else:
+        hint = f"Install '{pkg}' with your system package manager."
+    print(f"  ✗ '{tool}' is required. Install it manually: {hint}")
+    return False
 
 
 # ──────────────────────────────────────────────
 # Main dependency check
 # ──────────────────────────────────────────────
 
-def check_dependencies() -> None:
-    """Verify all required (and optional) tools are present."""
+def check_dependencies() -> bool:
+    """Verify required tools without making changes to the system."""
     print("  Checking dependencies …")
 
     # Required tools
-    ensure_tool("fzf", {
+    fzf_ok = ensure_tool("fzf", {
         "Linux":   "fzf",
         "Darwin":  "fzf",
         "Windows": "fzf",
         "Termux":  "fzf",
     })
 
-    ensure_tool("mpv", {
+    mpv_ok = ensure_tool("mpv", {
         "Linux":   "mpv",
         "Darwin":  "mpv",
         "Windows": "mpv",
         "Termux":  "mpv",
     })
 
-    # yt-dlp via pip (cross-platform)
-    if shutil.which("yt-dlp") is None:
-        print("  → 'yt-dlp' not found. Installing via pip …")
-        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "yt-dlp"])
-
-    # Python package 'emoji' for handling unsupported characters
-    try:
-        import emoji  # noqa: F401
-    except ImportError:
-        print("  → 'emoji' package not found. Installing via pip …")
-        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "emoji"])
+    ytdlp_ok = importlib.util.find_spec("yt_dlp") is not None
+    if not ytdlp_ok:
+        print("  ✗ Python package 'yt-dlp' is required. Install it with: pip install ytplay-cli")
 
 
     # On Android/Termux: check for mpv-android APK (for real video playback)
@@ -176,7 +116,9 @@ def check_dependencies() -> None:
         "Termux":  "chafa",
     }, optional=True)
 
-    print("  ✓ All dependencies satisfied.\n")
+    ok = fzf_ok and mpv_ok and ytdlp_ok
+    print("  ✓ All required dependencies are available.\n" if ok else "  Install the missing dependencies and try again.\n")
+    return ok
 
 
 def _check_mpv_android_apk() -> None:

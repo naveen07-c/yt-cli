@@ -31,10 +31,16 @@ TERMUX MPV CANNOT USE --ytdl-format
   stream URL first, then pass that to mpv.
 """
 
+from __future__ import annotations
+
 import os
 import platform
+import re
 import shutil
+import shlex
 import subprocess
+import sys
+from urllib.parse import urlparse
 
 
 # ──────────────────────────────────────────────
@@ -64,12 +70,31 @@ def _mpv_binary() -> str:
     return shutil.which("mpv") or "mpv"
 
 
-def _ytdlp_binary() -> str:
-    return shutil.which("yt-dlp") or "yt-dlp"
+def _ytdlp_cmd() -> list[str]:
+    """Run yt-dlp from this application's Python environment.
+
+    This works when ytplay-cli is installed with pipx, where dependency
+    executables are deliberately not exposed on the user's PATH.
+    """
+    return [sys.executable, "-m", "yt_dlp"]
 
 
 def _has_am() -> bool:
     return shutil.which("am") is not None
+
+
+def _is_youtube_url(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and parsed.hostname in {
+        "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
+    }
+
+
+def _youtube_watch_url(video_id: str) -> str | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        print("[yt-cli] Refusing an invalid YouTube video ID.")
+        return None
+    return f"https://youtube.com/watch?v={video_id}"
 
 
 # ──────────────────────────────────────────────
@@ -117,7 +142,7 @@ def _ytdlp_get_url(youtube_url: str, fmt: str, label: str) -> str | None:
     """
     try:
         res = subprocess.run(
-            [_ytdlp_binary(), "--get-url", "-f", fmt,
+            _ytdlp_cmd() + ["--get-url", "-f", fmt,
              "--no-playlist", youtube_url],
             capture_output=True, text=True, timeout=40,
         )
@@ -368,10 +393,12 @@ def _spawn_in_new_window(cmd: list) -> None:
         if shutil.which("wt"):
             subprocess.Popen(["wt", "new-tab", "--"] + cmd)
         else:
-            subprocess.Popen(["cmd", "/c", "start", "cmd", "/k"] + cmd)
+            subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
         return
     if sys_name == "Darwin":
-        script = 'tell application "Terminal" to do script "{}"'.format(" ".join(cmd))
+        shell_cmd = shlex.join(cmd)
+        apple_script_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
+        script = 'tell application "Terminal" to do script "{}"'.format(apple_script_cmd)
         subprocess.Popen(["osascript", "-e", script])
         return
     if sys_name == "Linux":
@@ -401,8 +428,6 @@ def play_video(
         return
     mpv = _mpv_binary()
     flags = _common_flags(quality, speed)
-    ipc = r"\\.\pipe\mpvsocket" if sys_name == "Windows" else f"/tmp/mpvsocket-{os.getpid()}"
-    flags += [f"--input-ipc-server={ipc}"]
     cmd = [mpv] + flags + [url]
     _spawn_in_new_window(cmd) if new_window else subprocess.run(cmd)
 
@@ -433,9 +458,27 @@ def play_playlist(
     new_window: bool = False,
     termux_mode: str = "auto",
 ) -> None:
+    if not _is_youtube_url(playlist_url):
+        print("[yt-cli] Playlist URL must be an HTTPS YouTube URL.")
+        return
     sys_name = _system()
     if sys_name == "Termux":
-        _play_on_termux(playlist_url, quality=quality, termux_mode=termux_mode)
+        try:
+            result = subprocess.run(
+                _ytdlp_cmd() + ["--flat-playlist", "--print", "id", playlist_url],
+                capture_output=True, text=True, timeout=40,
+            )
+            video_ids = [line.strip() for line in result.stdout.splitlines()
+                         if re.fullmatch(r"[A-Za-z0-9_-]{11}", line.strip())]
+        except (OSError, subprocess.TimeoutExpired):
+            video_ids = []
+        if not video_ids:
+            print("[yt-cli] Could not read any videos from that playlist.")
+            return
+        for index, video_id in enumerate(video_ids, 1):
+            print(f"\n  ── Playlist item {index}/{len(video_ids)} ──")
+            _play_on_termux(f"https://youtube.com/watch?v={video_id}", quality=quality,
+                            termux_mode=termux_mode)
         return
     mpv = _mpv_binary()
     flags = [f for f in _common_flags(quality, speed) if not f.startswith("--keep-open")]
@@ -449,10 +492,10 @@ def play_queue(
     speed: str = "1",
     new_window: bool = False,
     termux_mode: str = "auto",
-) -> None:
+) -> bool:
     if not video_ids:
         print("[yt-cli] Queue is empty.")
-        return
+        return False
     sys_name = _system()
     if sys_name == "Termux":
         total = len(video_ids)
@@ -465,21 +508,27 @@ def play_queue(
                     input("\n  Press Enter for next track (Ctrl-C to stop) …")
                 except (KeyboardInterrupt, EOFError):
                     print("\n  Queue stopped.")
-                    break
-        return
+                    return False
+        return True
     urls = [f"https://youtube.com/watch?v={v}" for v in video_ids]
     mpv = _mpv_binary()
     flags = [f for f in _common_flags(quality, speed) if not f.startswith("--keep-open")]
     cmd = [mpv] + flags + urls
-    _spawn_in_new_window(cmd) if new_window else subprocess.run(cmd)
+    if new_window:
+        _spawn_in_new_window(cmd)
+        return True
+    return subprocess.run(cmd).returncode == 0
 
 
 def download_video(video_id: str) -> None:
     url = f"https://youtube.com/watch?v={video_id}"
-    subprocess.run([
-        _ytdlp_binary(),
+    if shutil.which("ffmpeg") is None:
+        print("[yt-cli] ffmpeg is required to merge video and audio downloads.")
+        return
+    subprocess.run(_ytdlp_cmd() + [
         "--format", "bestvideo+bestaudio/best",
         "--merge-output-format", "mp4",
+        "--no-playlist",
         url,
     ])
 

@@ -1,4 +1,4 @@
-# yt-cli
+# ytplay-cli
 
 **Search, preview, and stream YouTube from any terminal.**
 
@@ -86,7 +86,7 @@ pip install ytplay-cli
 ### From source
 
 ```bash
-git clone https://github.com/naveen07-c/yt-cli
+git clone https://github.com/naveen07-c/ytplay-cli
 cd yt-cli
 pip install -e .
 ```
@@ -216,5 +216,5 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\yt-cli\cache"
 ## Links
 
 - PyPI: https://pypi.org/project/ytplay-cli/
-- GitHub: https://github.com/naveen07-c/yt-cli
-- Issues: https://github.com/naveen07-c/yt-cli/issues
+- GitHub: https://github.com/naveen07-c/ytplay-cli
+- Issues: https://github.com/naveen07-c/ytplay-cli/issues

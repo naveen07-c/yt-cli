@@ -1,3 +1,14 @@
+import re
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def safe_display_text(value) -> str:
+    """Return text suitable for a terminal, without control sequences."""
+    return _CONTROL_CHARS.sub("", str(value or ""))
+
+
 def format_duration(seconds):
     """
     Convert seconds to YouTube-like format:
@@ -30,6 +41,8 @@ def format_views(v):
         return f"{v/1_000_000:.1f}M"
 
     if v >= 1_000:
+        if v >= 999_500:
+            return f"{v/1_000_000:.1f}M"
         return f"{v/1_000:.1f}K"
 
     return str(v)

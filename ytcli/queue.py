@@ -10,6 +10,7 @@ The queue file lives at ~/.local/share/yt-cli/queue.json
 
 import json
 import os
+import tempfile
 from typing import Optional
 
 _QUEUE_DIR = os.path.join(
@@ -39,8 +40,10 @@ def _save(entries: list) -> None:
     """Persist *entries* to disk."""
     os.makedirs(_QUEUE_DIR, exist_ok=True)
     try:
-        with open(_QUEUE_FILE, "w", encoding="utf-8") as f:
+        fd, path = tempfile.mkstemp(dir=_QUEUE_DIR, prefix=".queue-", suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(entries, f, ensure_ascii=False, indent=2)
+        os.replace(path, _QUEUE_FILE)
     except OSError as exc:
         print(f"[yt-cli] Warning: could not save queue — {exc}")
 
@@ -53,7 +56,7 @@ def add(video_id: str, title: str = "") -> None:
     """Append a video to the end of the queue."""
     entries = _load()
     # Avoid duplicates within the same queue session
-    if not any(e["id"] == video_id for e in entries):
+    if not any(e.get("id") == video_id for e in entries if isinstance(e, dict)):
         entries.append({"id": video_id, "title": title})
         _save(entries)
         print(f"  ✓ Added to queue: {title or video_id}")
@@ -86,4 +89,4 @@ def clear() -> int:
 
 def all_ids() -> list:
     """Return just the video IDs from the queue (for mpv invocation)."""
-    return [e["id"] for e in _load()]
+    return [e["id"] for e in _load() if isinstance(e, dict) and isinstance(e.get("id"), str)]
